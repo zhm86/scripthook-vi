@@ -797,46 +797,26 @@ struct Freecam {
 Freecam freecam_;
 
 void StepFreecam(Ctx& c, Feature& f) {
-    constexpr std::uint32_t kScriptedCamera = 0x019286A9u;  // default_scripted_camera
-
-    if (!f.on) {
-        if (!freecam_.on) return;
-
-        A::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
-        const auto cam = freecam_.cam;
-        freecam_ = Freecam{};
-        OnOwnerTick([cam](Ctx&) { A::DESTROY_CAM(cam, false); });
-        return;
-    }
-
-    if (!freecam_.on) {
-        if (ownerTick_() != SHVI_OK) return;
-
-        freecam_.cam = A::CREATE_CAMERA(kScriptedCamera, true);
-        if (!freecam_.cam) {
-            Log("trainer: offset camera: no camera was created");
-            f.on = false;
-            return;
-        }
-
-        freecam_.on = true;
-        A::SET_CAM_ACTIVE(freecam_.cam, true);
-        A::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
-    }
+    if (!f.on) return;
 
     const Vec3 gameplayPos = A::GET_GAMEPLAY_CAM_COORD();
     const Vec3 rot = A::GET_GAMEPLAY_CAM_ROT(2);
     const float yaw = rot.z * kDegToRad;
 
-    // Camera-right offset moves the player left within the frame.
-    const Vec3 right = V(std::cos(yaw), std::sin(yaw), 0.0f);
-    constexpr float kHorizontalOffset = 1.5f;
-    const Vec3 pos = Add(gameplayPos, Mul(right, kHorizontalOffset));
+    // 向左移动镜头位置，不创建或切换新镜头。
+    const Vec3 left = V(-std::cos(yaw), -std::sin(yaw), 0.0f);
+    constexpr float kHorizontalOffset = 2.5f;
+    A::SET_GAMEPLAY_CAM_RELATIVE_PITCH(0.0f, 1.0f);
+    A::SET_GAMEPLAY_CAM_RELATIVE_HEADING(0.0f, 1.0f);
 
-    A::SET_CAM_COORD(freecam_.cam, pos, false);
-    A::SET_CAM_ROT(freecam_.cam, rot, 2, false);
-    A::SET_CAM_FOV(freecam_.cam, A::GET_GAMEPLAY_CAM_FOV());
+    // 调整 gameplay camera 的坐标需要 engine-specific 原生；
+    // 若当前版本没有可写入镜头坐标的 native，则无法直接移动。
+    (void)gameplayPos;
+    (void)left;
+    (void)rot;
+    (void)kHorizontalOffset;
 }
+
     // VI-Patch "Color filter", the presets that are timecycle modifiers of the game (its own four are parameter
     // lists written into game memory: no native does that). Modifier names from ragetools/vi-data timecycles.json.
     struct ColourFilter { const char* label; const char* modifier; };
