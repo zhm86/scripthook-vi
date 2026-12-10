@@ -797,24 +797,37 @@ struct Freecam {
 Freecam freecam_;
 
 void StepFreecam(Ctx& c, Feature& f) {
-    if (!f.on) return;
+    if (!f.on) {
+        if (!freecam_.on) return;
+        A::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
+        OnOwnerTick([cam = freecam_.cam](Ctx&) {
+            A::DESTROY_CAM(cam, false);
+        });
+        freecam_ = Freecam{};
+        return;
+    }
+
+    if (!freecam_.on) {
+        freecam_.cam = A::CREATE_CAMERA(0x019286A9u, true);
+        if (!freecam_.cam) {
+            f.on = false;
+            return;
+        }
+        freecam_.on = true;
+    }
 
     const Vec3 gameplayPos = A::GET_GAMEPLAY_CAM_COORD();
     const Vec3 rot = A::GET_GAMEPLAY_CAM_ROT(2);
+
     const float yaw = rot.z * kDegToRad;
+    const Vec3 right = V(std::cos(yaw), std::sin(yaw), 0.0f);
+    const Vec3 pos = Add(gameplayPos, Mul(right, 1.5f));
 
-    // 向左移动镜头位置，不创建或切换新镜头。
-    const Vec3 left = V(-std::cos(yaw), -std::sin(yaw), 0.0f);
-    constexpr float kHorizontalOffset = 2.5f;
-    A::SET_GAMEPLAY_CAM_RELATIVE_PITCH(0.0f, 1.0f);
-    A::SET_GAMEPLAY_CAM_RELATIVE_HEADING(0.0f, 1.0f);
-
-    // 调整 gameplay camera 的坐标需要 engine-specific 原生；
-    // 若当前版本没有可写入镜头坐标的 native，则无法直接移动。
-    (void)gameplayPos;
-    (void)left;
-    (void)rot;
-    (void)kHorizontalOffset;
+    A::SET_CAM_COORD(freecam_.cam, pos, false);
+    A::SET_CAM_ROT(freecam_.cam, rot, 2, false);
+    A::SET_CAM_FOV(freecam_.cam, A::GET_GAMEPLAY_CAM_FOV());
+    A::SET_CAM_ACTIVE(freecam_.cam, true);
+    A::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
 }
 
     // VI-Patch "Color filter", the presets that are timecycle modifiers of the game (its own four are parameter
