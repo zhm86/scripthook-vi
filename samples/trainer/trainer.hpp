@@ -788,56 +788,55 @@ private:
         } else Log("trainer: model did not load: " + M(model));
         invoke<void>(EngineHash("SET_MODEL_AS_NO_LONGER_NEEDED"), model);
     }
-    // Free camera (VI-Patch "Freecam" writes the camera frame from a code hook; this is a script camera instead).
-    // Look and move come from the game's own controls, W/S (the no-clip keys) also move. The player is frozen.
-    struct Freecam {
-        bool on = false;
-        std::int32_t cam = 0;
-        Vec3 pos{}, rot{};  // rot as GET_GAMEPLAY_CAM_ROT(2) gives it: x pitch, z yaw
-        Ref frozen{};
-    };
-    Freecam freecam_;
-    void StepFreecam(Ctx& c, Feature& f) {
-        constexpr std::uint32_t kScriptedCamera = 0x019286A9u;  // default_scripted_camera, what scripts pass to CREATE_CAMERA
-        constexpr std::uint32_t kLookLR = 0xA987235Fu, kLookUD = 0xD2047988u, kMoveLR = 0x4D8FB4C1u, kMoveUD = 0xFDA83190u;  // INPUT_*
-        if (!f.on) {
-            if (!freecam_.on) return;
-            A::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
-            A::FREEZE_ENTITY_POSITION(freecam_.frozen, false);
-            const auto cam = freecam_.cam;
-            freecam_ = Freecam{};
-            OnOwnerTick([cam](Ctx&) { A::DESTROY_CAM(cam, false); });  // a camera belongs to the script that made it
+// Camera framing: keep the gameplay camera's view, offset it to the right so
+// the player appears left of screen centre. The player is never frozen.
+struct Freecam {
+    bool on = false;
+    std::int32_t cam = 0;
+};
+Freecam freecam_;
+
+void StepFreecam(Ctx& c, Feature& f) {
+    constexpr std::uint32_t kScriptedCamera = 0x019286A9u;  // default_scripted_camera
+
+    if (!f.on) {
+        if (!freecam_.on) return;
+
+        A::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
+        const auto cam = freecam_.cam;
+        freecam_ = Freecam{};
+        OnOwnerTick([cam](Ctx&) { A::DESTROY_CAM(cam, false); });
+        return;
+    }
+
+    if (!freecam_.on) {
+        if (ownerTick_() != SHVI_OK) return;
+
+        freecam_.cam = A::CREATE_CAMERA(kScriptedCamera, true);
+        if (!freecam_.cam) {
+            Log("trainer: offset camera: no camera was created");
+            f.on = false;
             return;
         }
-        if (!freecam_.on) {
-            // CREATE_CAMERA registers the camera with the running script: after a script that owns nothing it
-            // faulted (2026-12-06). Wait for a tick that has one; this runs again every frame until then.
-            if (ownerTick_() != SHVI_OK) return;
-            freecam_.cam = A::CREATE_CAMERA(kScriptedCamera, true);
-            if (!freecam_.cam) { Log("trainer: free camera: no camera was created"); f.on = false; return; }
-            freecam_.on = true;
-            freecam_.pos = A::GET_GAMEPLAY_CAM_COORD();
-            freecam_.rot = A::GET_GAMEPLAY_CAM_ROT(2);
-            Feature* fov = Find("misc.freecamfov");
-            fov->f = std::clamp(A::GET_GAMEPLAY_CAM_FOV(), fov->fmin, fov->fmax);
-            freecam_.frozen = c.Target();
-            A::FREEZE_ENTITY_POSITION(freecam_.frozen, true);
-            A::SET_CAM_ACTIVE(freecam_.cam, true);
-            A::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
-        } else {  // the frame that creates the camera only places it
-            freecam_.rot.z -= A::GET_CONTROL_NORMAL(0, kLookLR) * 90.0f * c.dt;
-            freecam_.rot.x = std::clamp(freecam_.rot.x - A::GET_CONTROL_NORMAL(0, kLookUD) * 90.0f * c.dt, -89.0f, 89.0f);
-            const float yaw = freecam_.rot.z * kDegToRad, pitch = freecam_.rot.x * kDegToRad;
-            const Vec3 forward = V(-std::sin(yaw) * std::cos(pitch), std::cos(yaw) * std::cos(pitch), std::sin(pitch));
-            const Vec3 right = V(std::cos(yaw), std::sin(yaw), 0.0f);
-            const float step = Find("misc.freecamspeed")->f * c.dt;
-            freecam_.pos = Add(freecam_.pos, Mul(forward, (noclipInput_ - A::GET_CONTROL_NORMAL(0, kMoveUD)) * step));
-            freecam_.pos = Add(freecam_.pos, Mul(right, A::GET_CONTROL_NORMAL(0, kMoveLR) * step));
-        }
-        A::SET_CAM_COORD(freecam_.cam, freecam_.pos, false);
-        A::SET_CAM_ROT(freecam_.cam, freecam_.rot, 2, false);
-        A::SET_CAM_FOV(freecam_.cam, Find("misc.freecamfov")->f);
+
+        freecam_.on = true;
+        A::SET_CAM_ACTIVE(freecam_.cam, true);
+        A::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
     }
+
+    const Vec3 gameplayPos = A::GET_GAMEPLAY_CAM_COORD();
+    const Vec3 rot = A::GET_GAMEPLAY_CAM_ROT(2);
+    const float yaw = rot.z * kDegToRad;
+
+    // Camera-right offset moves the player left within the frame.
+    const Vec3 right = V(std::cos(yaw), std::sin(yaw), 0.0f);
+    constexpr float kHorizontalOffset = 1.5f;
+    const Vec3 pos = Add(gameplayPos, Mul(right, kHorizontalOffset));
+
+    A::SET_CAM_COORD(freecam_.cam, pos, false);
+    A::SET_CAM_ROT(freecam_.cam, rot, 2, false);
+    A::SET_CAM_FOV(freecam_.cam, A::GET_GAMEPLAY_CAM_FOV());
+}
     // VI-Patch "Color filter", the presets that are timecycle modifiers of the game (its own four are parameter
     // lists written into game memory: no native does that). Modifier names from ragetools/vi-data timecycles.json.
     struct ColourFilter { const char* label; const char* modifier; };
