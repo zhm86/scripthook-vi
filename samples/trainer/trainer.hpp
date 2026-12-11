@@ -831,6 +831,15 @@ private:
             
             A::SET_CAM_ACTIVE(freecam_.cam, true);
             A::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
+        } else {  // the frame that creates the camera only places it
+            freecam_.pos = A::GET_GAMEPLAY_CAM_COORD();
+            freecam_.rot = A::GET_GAMEPLAY_CAM_ROT(2);
+            // 新增（参考 ShoulderSwap 的 -RightVector 偏移）：在开启帧把相机沿自身向左平移。
+            // right = (cos yaw, sin yaw, 0)，向左即 -right * 距离；只平移一次，之后由移动逻辑接管。
+            freecam_.gamefov = A::GET_GAMEPLAY_CAM_FOV();
+                const float yaw0 = freecam_.rot.z * kDegToRad;
+                const Vec3 right0 = V(std::cos(yaw0), std::sin(yaw0), 0.0f);
+                freecam_.pos = Add(freecam_.pos, Mul(right0, -kFreecamLeftShift));
         }
         A::SET_CAM_COORD(freecam_.cam, freecam_.pos, false);
         A::SET_CAM_ROT(freecam_.cam, freecam_.rot, 2, false);
