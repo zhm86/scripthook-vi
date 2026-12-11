@@ -794,7 +794,7 @@ private:
         bool on = false;
         std::int32_t cam = 0;
         Vec3 pos{}, rot{};  // rot as GET_GAMEPLAY_CAM_ROT(2) gives it: x pitch, z yaw
-   
+        float gamefov = 60f;
     };
     Freecam freecam_;
     void StepFreecam(Ctx& c, Feature& f) {
@@ -822,7 +822,7 @@ private:
             freecam_.rot = A::GET_GAMEPLAY_CAM_ROT(2);
             // 新增（参考 ShoulderSwap 的 -RightVector 偏移）：在开启帧把相机沿自身向左平移。
             // right = (cos yaw, sin yaw, 0)，向左即 -right * 距离；只平移一次，之后由移动逻辑接管。
-            float gamefov = A::GET_GAMEPLAY_CAM_FOV();
+            freecam_.gamefov = A::GET_GAMEPLAY_CAM_FOV();
                 const float yaw0 = freecam_.rot.z * kDegToRad;
                 const Vec3 right0 = V(std::cos(yaw0), std::sin(yaw0), 0.0f);
                 freecam_.pos = Add(freecam_.pos, Mul(right0, -kFreecamLeftShift));
@@ -834,7 +834,7 @@ private:
         }
         A::SET_CAM_COORD(freecam_.cam, freecam_.pos, false);
         A::SET_CAM_ROT(freecam_.cam, freecam_.rot, 2, false);
-        A::SET_CAM_FOV(freecam_.cam, gamefov);
+        A::SET_CAM_FOV(freecam_.cam, freecam_.gamefov);
     }
 
     // VI-Patch "Color filter", the presets that are timecycle modifiers of the game (its own four are parameter
