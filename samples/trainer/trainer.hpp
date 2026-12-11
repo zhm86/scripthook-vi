@@ -790,45 +790,52 @@ private:
     }
 // Camera framing: keep the gameplay camera's view, offset it to the right so
 // the player appears left of screen centre. The player is never frozen.
-struct Freecam {
-    bool on = false;
-    std::int32_t cam = 0;
-};
-Freecam freecam_;
+    struct Freecam {
+        bool on = false;
+        std::int32_t cam = 0;
+        Vec3 pos{}, rot{};  // rot as GET_GAMEPLAY_CAM_ROT(2) gives it: x pitch, z yaw
+   
+    };
+    Freecam freecam_;
+    void StepFreecam(Ctx& c, Feature& f) {
+        constexpr std::uint32_t kScriptedCamera = 0x019286A9u;  // default_scripted_camera, what scripts pass to CREATE_CAMERA
 
-void StepFreecam(Ctx& c, Feature& f) {
-    if (!f.on) {
-        if (!freecam_.on) return;
-        A::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
-        OnOwnerTick([cam = freecam_.cam](Ctx&) {
-            A::DESTROY_CAM(cam, false);
-        });
-        freecam_ = Freecam{};
-        return;
-    }
 
-    if (!freecam_.on) {
-        freecam_.cam = A::CREATE_CAMERA(0x019286A9u, true);
-        if (!freecam_.cam) {
-            f.on = false;
+        constexpr float kFreecamLeftShift = 1.5f;  // 新增：开启瞬间镜头向左平移的距离（米）
+        if (!f.on) {
+            if (!freecam_.on) return;
+            A::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
+            
+            const auto cam = freecam_.cam;
+            freecam_ = Freecam{};
+            OnOwnerTick([cam](Ctx&) { A::DESTROY_CAM(cam, false); });  // a camera belongs to the script that made it
             return;
         }
-        freecam_.on = true;
+        if (!freecam_.on) {
+            // CREATE_CAMERA registers the camera with the running script: after a script that owns nothing it
+            // faulted (2026-12-06). Wait for a tick that has one; this runs again every frame until then.
+            if (ownerTick_() != SHVI_OK) return;
+            freecam_.cam = A::CREATE_CAMERA(kScriptedCamera, true);
+            if (!freecam_.cam) { Log("trainer: free camera: no camera was created"); f.on = false; return; }
+            freecam_.on = true;
+            freecam_.pos = A::GET_GAMEPLAY_CAM_COORD();
+            freecam_.rot = A::GET_GAMEPLAY_CAM_ROT(2);
+            // 新增（参考 ShoulderSwap 的 -RightVector 偏移）：在开启帧把相机沿自身向左平移。
+            // right = (cos yaw, sin yaw, 0)，向左即 -right * 距离；只平移一次，之后由移动逻辑接管。
+            float gamefov = A::GET_GAMEPLAY_CAM_FOV();
+                const float yaw0 = freecam_.rot.z * kDegToRad;
+                const Vec3 right0 = V(std::cos(yaw0), std::sin(yaw0), 0.0f);
+                freecam_.pos = Add(freecam_.pos, Mul(right0, -kFreecamLeftShift));
+            
+  
+            
+            A::SET_CAM_ACTIVE(freecam_.cam, true);
+            A::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
+        }
+        A::SET_CAM_COORD(freecam_.cam, freecam_.pos, false);
+        A::SET_CAM_ROT(freecam_.cam, freecam_.rot, 2, false);
+        A::SET_CAM_FOV(freecam_.cam, gamefov);
     }
-
-    const Vec3 gameplayPos = A::GET_GAMEPLAY_CAM_COORD();
-    const Vec3 rot = A::GET_GAMEPLAY_CAM_ROT(2);
-
-    const float yaw = rot.z * kDegToRad;
-    const Vec3 right = V(std::cos(yaw), std::sin(yaw), 0.0f);
-    const Vec3 pos = Add(gameplayPos, Mul(right, 1.5f));
-
-    A::SET_CAM_COORD(freecam_.cam, pos, false);
-    A::SET_CAM_ROT(freecam_.cam, rot, 2, false);
-    A::SET_CAM_FOV(freecam_.cam, A::GET_GAMEPLAY_CAM_FOV());
-    A::SET_CAM_ACTIVE(freecam_.cam, true);
-    A::RENDER_SCRIPT_CAMS(true, false, 0, true, false, 0);
-}
 
     // VI-Patch "Color filter", the presets that are timecycle modifiers of the game (its own four are parameter
     // lists written into game memory: no native does that). Modifier names from ragetools/vi-data timecycles.json.
