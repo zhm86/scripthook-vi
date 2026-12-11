@@ -794,7 +794,7 @@ private:
         bool on = false;
         std::int32_t cam = 0;
         Vec3 pos{}, rot{};  // rot as GET_GAMEPLAY_CAM_ROT(2) gives it: x pitch, z yaw
-        float gamefov = 60f;
+        float gamefov = 60.0f;
     };
     Freecam freecam_;
     void StepFreecam(Ctx& c, Feature& f) {
